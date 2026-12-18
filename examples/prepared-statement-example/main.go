@@ -110,12 +110,12 @@ func multipleExecutionsExample(client *pinot.Connection) {
 func complexQueryExample(client *pinot.Connection) {
 	// Create a complex prepared statement with multiple parameter types
 	stmt, err := client.Prepare("baseballStats",
-		"SELECT playerName, playerID, teamID, yearID, homeRuns, DIV(hits, AtBatting, 0) AS battingAvg "+
+		"SELECT playerName, playerID, teamID, yearID, homeRuns, DIV(hits, AtBatting) AS battingAvg "+
 			"FROM baseballStats "+
 			"WHERE yearID BETWEEN ? AND ? "+
 			"AND homeRuns >= ? "+
 			"AND teamID IN (?, ?) "+
-			"AND DIV(hits, AtBatting, 0) > ? "+
+			"AND AtBatting > 0 AND DIV(hits, AtBatting) > ? "+
 			"ORDER BY homeRuns DESC "+
 			"LIMIT ?")
 	if err != nil {
