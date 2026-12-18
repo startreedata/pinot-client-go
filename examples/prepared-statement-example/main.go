@@ -110,12 +110,12 @@ func multipleExecutionsExample(client *pinot.Connection) {
 func complexQueryExample(client *pinot.Connection) {
 	// Create a complex prepared statement with multiple parameter types
 	stmt, err := client.Prepare("baseballStats",
-		"SELECT playerName, playerID, teamID, yearID, homeRuns, battingAvg "+
+		"SELECT playerName, playerID, teamID, yearID, homeRuns, DIV(hits, AtBatting, 0) AS battingAvg "+
 			"FROM baseballStats "+
 			"WHERE yearID BETWEEN ? AND ? "+
 			"AND homeRuns >= ? "+
 			"AND teamID IN (?, ?) "+
-			"AND battingAvg > ? "+
+			"AND DIV(hits, AtBatting, 0) > ? "+
 			"ORDER BY homeRuns DESC "+
 			"LIMIT ?")
 	if err != nil {
@@ -145,12 +145,12 @@ func complexQueryExample(client *pinot.Connection) {
 func executeWithParamsExample(client *pinot.Connection) {
 	// Create a prepared statement for player statistics
 	stmt, err := client.Prepare("baseballStats",
-		"SELECT playerName, AVG(battingAvg) as avgBattingAvg, SUM(homeRuns) as totalHomeRuns, COUNT(*) as seasons "+
+		"SELECT playerName, DIV(SUM(hits), SUM(AtBatting), 0) AS battingAvg, SUM(homeRuns) as totalHomeRuns, COUNT(*) as seasons "+
 			"FROM baseballStats "+
 			"WHERE playerName LIKE ? "+
 			"GROUP BY playerID, playerName "+
 			"HAVING COUNT(*) >= ? "+
-			"ORDER BY avgBattingAvg DESC "+
+			"ORDER BY battingAvg DESC "+
 			"LIMIT ?")
 	if err != nil {
 		log.Printf("Failed to prepare statement: %v", err)
