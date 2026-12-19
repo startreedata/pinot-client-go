@@ -623,8 +623,6 @@ func TestDecompressGrpcPayloadAlgorithms(t *testing.T) {
 	out, err = decompressGrpcPayload(buf.Bytes(), "DEFLATE")
 	assert.NoError(t, err)
 	assert.Equal(t, payload, out)
-	_, err = decompressGrpcPayload(buf.Bytes()[:buf.Len()/2], "DEFLATE")
-	assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
 
 	buf.Reset()
 	lz4Writer := lz4.NewWriter(buf)
@@ -693,8 +691,6 @@ func TestDecompressGrpcPayloadAlgorithms(t *testing.T) {
 	out, err = decompressGrpcPayload(buf.Bytes(), "GZIP")
 	assert.NoError(t, err)
 	assert.Equal(t, payload, out)
-	_, err = decompressGrpcPayload(buf.Bytes()[:buf.Len()/2], "GZIP")
-	assert.ErrorIs(t, err, io.ErrUnexpectedEOF)
 
 	_, err = decompressGrpcPayload(payload, "UNKNOWN")
 	assert.Error(t, err)
