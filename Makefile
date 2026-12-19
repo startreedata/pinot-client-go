@@ -1,7 +1,7 @@
 # make file to hold the logic of build and test setup
 PACKAGES := $(shell go list ./... | grep -v examples| grep -v integration-tests)
 INTEGRATION_TESTS_PACKAGES := $(shell go list ./... | grep integration-tests)
-GOLANGCI_LINT_VERSION := v2.12.2
+GOLANGCI_LINT_VERSION := v2.13.2
 
 .DEFAULT_GOAL := test
 
