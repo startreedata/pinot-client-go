@@ -63,6 +63,10 @@ var errGrpcTransportClosed = errors.New("grpc transport is closed")
 type grpcBrokerClientTransport struct {
 	config *GrpcConfig
 
+	// All queries share a lifetime, even after their connection is evicted.
+	lifetime context.Context
+	cancel   context.CancelFunc
+
 	mu          sync.Mutex
 	dialOptions []grpc.DialOption
 	conns       map[string]*grpcBrokerConn
@@ -81,9 +85,12 @@ func newGrpcBrokerClientTransport(config *GrpcConfig) (*grpcBrokerClientTranspor
 	if config == nil {
 		return nil, fmt.Errorf("grpc config is required")
 	}
+	lifetime, cancel := context.WithCancel(context.Background())
 	return &grpcBrokerClientTransport{
-		config: config,
-		conns:  map[string]*grpcBrokerConn{},
+		config:   config,
+		lifetime: lifetime,
+		cancel:   cancel,
+		conns:    map[string]*grpcBrokerConn{},
 	}, nil
 }
 
@@ -151,6 +158,7 @@ func (t *grpcBrokerClientTransport) Close() error {
 		return nil
 	}
 	t.closed = true
+	t.cancel()
 	var closeErr error
 	for address, cached := range t.conns {
 		cached.evicted = true
@@ -167,7 +175,7 @@ func (t *grpcBrokerClientTransport) execute(brokerAddress string, query *Request
 	// Always cancel the per-query context so a stream abandoned on an early
 	// return (for example a decode error) is torn down instead of lingering on
 	// the shared connection.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.lifetime)
 	defer cancel()
 	if t.config.Timeout > 0 {
 		ctx, cancel = context.WithTimeout(ctx, t.config.Timeout)

@@ -333,3 +333,45 @@ func TestConnectionClose(t *testing.T) {
 	require.NoError(t, err)
 	assert.NoError(t, httpConn.Close(), "Close is a no-op for the HTTP transport")
 }
+
+func TestConnectionCloseCancelsEvictedStream(t *testing.T) {
+	started := make(chan struct{})
+	var first atomic.Bool
+	listener := startCountingGrpcServer(t, func(stream proto.PinotQueryBroker_SubmitServer) error {
+		if first.Swap(true) {
+			return status.Error(codes.Unavailable, "broker shutting down")
+		}
+		close(started)
+		<-stream.Context().Done()
+		return stream.Context().Err()
+	})
+	conn, err := NewWithConfig(&ClientConfig{
+		BrokerList: []string{listener.Addr().String()},
+		GrpcConfig: &GrpcConfig{Encoding: "JSON", Compression: "NONE"},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, conn.Close()) })
+
+	done := make(chan error, 1)
+	go func() {
+		_, queryErr := conn.ExecuteSQL("t", selectOne.query)
+		done <- queryErr
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first query never started")
+	}
+
+	// Evict the shared connection while the first query is still streaming.
+	_, err = conn.ExecuteSQL("t", selectOne.query)
+	require.Equal(t, codes.Unavailable, status.Code(err))
+	require.Equal(t, int32(1), listener.accepted.Load())
+	require.NoError(t, conn.Close())
+	select {
+	case err = <-done:
+		require.Error(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not cancel the evicted stream")
+	}
+}
