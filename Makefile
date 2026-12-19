@@ -65,4 +65,8 @@ coverage-baseline: test
 
 .PHONY: hooks
 hooks:
+	@if [ ! -f .githooks/pre-commit ] || [ ! -x .githooks/pre-commit ]; then \
+		echo 'Install an executable .githooks/pre-commit before running make hooks.' >&2; \
+		exit 1; \
+	fi
 	git config core.hooksPath .githooks
