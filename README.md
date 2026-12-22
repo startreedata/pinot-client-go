@@ -1,6 +1,6 @@
 # Pinot Client GO
 
-[![Go 1.24](https://img.shields.io/badge/go-1.24-blue.svg)](https://golang.org/dl/#go1.24)
+[![Go 1.26](https://img.shields.io/badge/go-1.26-blue.svg)](go.mod)
 [![GoDoc](https://img.shields.io/badge/go.dev-reference-007d9c?logo=go&logoColor=white)](https://pkg.go.dev/github.com/startreedata/pinot-client-go)
 [![Build Status](https://github.com/startreedata/pinot-client-go/actions/workflows/tests.yml/badge.svg)](https://github.com/startreedata/pinot-client-go/actions/workflows/tests.yml)
 [![Coverage Status](https://coveralls.io/repos/github/startreedata/pinot-client-go/badge.svg?branch=master)](https://coveralls.io/github/startreedata/pinot-client-go?branch=master)
