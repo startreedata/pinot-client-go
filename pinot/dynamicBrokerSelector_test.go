@@ -12,12 +12,16 @@ import (
 
 type fakeZkClient struct {
 	getBytes []byte
-	getWErr  error
+	nextErr  error
 	watch    <-chan zk.Event
 }
 
 func (f *fakeZkClient) GetW(_ string) ([]byte, *zk.Stat, <-chan zk.Event, error) {
-	return f.getBytes, &zk.Stat{}, f.watch, f.getWErr
+	if err := f.nextErr; err != nil {
+		f.nextErr = nil
+		return nil, nil, nil, err
+	}
+	return f.getBytes, &zk.Stat{}, f.watch, nil
 }
 
 func TestExtractBrokers(t *testing.T) {
@@ -89,7 +93,7 @@ func TestInitGetWError(t *testing.T) {
 	zkConnect = func(_ []string, _ time.Duration) (zkClient, <-chan zk.Event, error) {
 		return &fakeZkClient{
 			getBytes: []byte(`{"id":"brokerResource","mapFields":{}}`),
-			getWErr:  fmt.Errorf("getw failed"),
+			nextErr:  fmt.Errorf("getw failed"),
 		}, nil, nil
 	}
 
@@ -222,15 +226,14 @@ func TestRenewExternalViewWatch(t *testing.T) {
 		assert.Equal(t, "host:8000", broker)
 
 		// Retry a deleted node until it is recreated.
-		client.getWErr = zk.ErrNoNode
-		fire(zk.Event{Type: zk.EventNodeDeleted}, nil)
-		client.getBytes, client.getWErr = view("OFFLINE"), nil
+		client.nextErr = zk.ErrNoNode
+		fire(zk.Event{Type: zk.EventNodeDeleted}, view("OFFLINE"))
 		time.Sleep(time.Second)
 		synctest.Wait()
 		_, err = selector.selectBroker("t")
 		assert.Error(t, err)
 
-		client.getWErr = zk.ErrClosing
+		client.nextErr = zk.ErrClosing
 		fire(changed, nil)
 	})
 }
