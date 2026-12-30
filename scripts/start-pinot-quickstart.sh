@@ -56,11 +56,12 @@ else
 
     if [ ! -f "${TAR_PATH}" ]; then
         # Download the Pinot package
-        curl -L "${DOWNLOAD_URL}" -o "${TAR_PATH}"
+        curl -fL --retry 3 --retry-all-errors --connect-timeout 15 \
+            "${DOWNLOAD_URL}" -o "${TAR_PATH}" || exit 1
     fi
 
     # Extract the downloaded package
-    tar -xzf "${TAR_PATH}" -C "${PINOT_HOME}"
+    tar -xzf "${TAR_PATH}" -C "${PINOT_HOME}" || exit 1
 
     # Remove the downloaded package
     rm "${TAR_PATH}"
@@ -72,7 +73,12 @@ fi
 # QuickStart and changes how queries are executed and how the cluster behaves.
 # If changing this type (e.g., to MULTI_STAGE), document the rationale and
 # behavioral impact in the PR description and/or in this script.
-${PINOT_HOME}/apache-pinot-${PINOT_VERSION}-bin/bin/pinot-admin.sh QuickStart -type BATCH -configFile "${QUICKSTART_CONFIG_FILE}" &
+PINOT_ADMIN="${PINOT_HOME}/apache-pinot-${PINOT_VERSION}-bin/bin/pinot-admin.sh"
+if [ ! -x "${PINOT_ADMIN}" ]; then
+    echo "Pinot launcher missing or not executable: ${PINOT_ADMIN}" >&2
+    exit 1
+fi
+"${PINOT_ADMIN}" QuickStart -type BATCH -configFile "${QUICKSTART_CONFIG_FILE}" &
 PID=$!
 
 # Print the JVM settings
