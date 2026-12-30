@@ -45,6 +45,33 @@ func TestExtractBrokerHostPort(t *testing.T) {
 	assert.NotNil(t, err)
 }
 
+func TestExtractBrokersHostWithUnderscore(t *testing.T) {
+	brokers := extractBrokers(map[string]string{
+		"Broker_my_host_8099": "ONLINE",
+		"Broker_8099":         "ONLINE",
+	})
+	assert.Equal(t, []string{"my_host:8099"}, brokers)
+}
+
+func TestExtractBrokerHostPortUnderscores(t *testing.T) {
+	for key, wantHost := range map[string]string{
+		"Broker_my_host_8099":          "my_host",
+		"Broker_pinot_broker_0_8099":   "pinot_broker_0",
+		"Broker_my_host.example_8099":  "my_host.example",
+		"Broker_broker-0.example_8099": "broker-0.example",
+	} {
+		host, port, err := extractBrokerHostPort(key)
+		assert.NoError(t, err, key)
+		assert.Equal(t, wantHost, host, key)
+		assert.Equal(t, "8099", port, key)
+	}
+
+	for _, key := range []string{"Broker_8099", "Broker__8099", "Broker_my_host_", "Broker_my_host"} {
+		_, _, err := extractBrokerHostPort(key)
+		assert.Error(t, err, key)
+	}
+}
+
 func TestErrorInit(t *testing.T) {
 	selector := &dynamicBrokerSelector{
 		tableAwareBrokerSelector: tableAwareBrokerSelector{
