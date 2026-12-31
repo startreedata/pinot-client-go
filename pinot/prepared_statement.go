@@ -70,8 +70,7 @@ func (c *Connection) Prepare(table string, queryTemplate string) (PreparedStatem
 		return nil, fmt.Errorf("query template cannot be empty")
 	}
 
-	// Split the query by '?' to prepare for parameter substitution
-	parts := strings.Split(queryTemplate, "?")
+	parts := splitQuery(queryTemplate)
 	paramCount := len(parts) - 1
 
 	if paramCount == 0 {

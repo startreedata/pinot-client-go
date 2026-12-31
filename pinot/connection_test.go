@@ -3,6 +3,7 @@ package pinot
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSendingSQLWithMockServer(t *testing.T) {
@@ -198,6 +200,42 @@ func TestFormatQuery(t *testing.T) {
 	actualQuery, err = formatQuery(queryPattern, params)
 	assert.Nil(t, err)
 	assert.Equal(t, expectedQuery, actualQuery)
+}
+
+func TestSQLBindMarkers(t *testing.T) {
+	const query = "SELECT 'it''s ?' AS \"x\"\"?\", ? /* ' ? */ FROM t -- ?\r\nWHERE url = 'a?b' AND id = ? // ?"
+	const want = "SELECT 'it''s ?' AS \"x\"\"?\", 'a?b' /* ' ? */ FROM t -- ?\r\nWHERE url = 'a?b' AND id = 42 // ?"
+	params := []interface{}{"a?b", 42}
+	got, err := formatQuery(query, params)
+	assert.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	conn := &Connection{}
+	stmt, err := conn.Prepare("t", query)
+	require.NoError(t, err)
+	assert.Equal(t, 2, stmt.GetParameterCount())
+	ps, ok := stmt.(*preparedStatement)
+	require.True(t, ok)
+	got, err = ps.buildQuery(params)
+	assert.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	_, err = conn.Prepare("t", "SELECT '?' FROM t /* ? */")
+	assert.Error(t, err)
+	_, err = conn.Prepare("t", "SELECT 1 FROM t /* ?")
+	assert.Error(t, err)
+	_, err = formatQuery("SELECT '?' FROM t", []interface{}{1})
+	assert.Error(t, err)
+}
+
+func TestInvalidNumericParameters(t *testing.T) {
+	for _, v := range []interface{}{
+		math.NaN(), math.Inf(1), math.Inf(-1), float32(math.NaN()), float32(math.Inf(1)),
+		(*big.Int)(nil), (*big.Float)(nil), new(big.Float).SetInf(false),
+	} {
+		_, err := formatArg(v)
+		assert.Error(t, err, "parameter %T(%v)", v, v)
+	}
 }
 
 func TestFormatArg(t *testing.T) {
