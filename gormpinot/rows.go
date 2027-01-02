@@ -2,6 +2,7 @@ package gormpinot
 
 import (
 	"database/sql/driver"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -111,7 +112,11 @@ func convertValue(value interface{}, columnType string) (driver.Value, error) {
 		return v, nil
 	case string:
 		if isBytesType(columnType) {
-			return []byte(v), nil
+			decoded, err := hex.DecodeString(v)
+			if err != nil {
+				return nil, fmt.Errorf("failed to decode hex BYTES value: %w", err)
+			}
+			return decoded, nil
 		}
 		return v, nil
 	default:

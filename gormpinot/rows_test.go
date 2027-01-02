@@ -222,7 +222,7 @@ func TestConvertValueTypes(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []byte("raw"), value)
 
-	value, err = convertValue("data", "BYTES")
+	value, err = convertValue("64617461", "BYTES")
 	require.NoError(t, err)
 	require.Equal(t, []byte("data"), value)
 
@@ -256,4 +256,17 @@ func TestConvertJSONNumberBranches(t *testing.T) {
 func TestExtractTableFromSQLEdgeCases(t *testing.T) {
 	require.Equal(t, "", extractTableFromSQL("select * from "))
 	require.Equal(t, "", extractTableFromSQL(`select * from ""`))
+}
+
+func TestConvertValueBytesHex(t *testing.T) {
+	value, err := convertValue("deadbeef", "BYTES")
+	require.NoError(t, err)
+	require.Equal(t, []byte{0xde, 0xad, 0xbe, 0xef}, value)
+
+	empty, err := convertValue("", "BYTES")
+	require.NoError(t, err)
+	require.Equal(t, []byte{}, empty)
+
+	_, err = convertValue("not-valid-hex", "BYTES")
+	require.Error(t, err)
 }
