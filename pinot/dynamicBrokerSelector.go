@@ -2,6 +2,7 @@ package pinot
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -20,7 +21,6 @@ const (
 type ReadZNode func(path string) ([]byte, error)
 
 type zkClient interface {
-	Get(path string) ([]byte, *zk.Stat, error)
 	GetW(path string) ([]byte, *zk.Stat, <-chan zk.Event, error)
 }
 
@@ -29,11 +29,9 @@ var zkConnect = func(servers []string, timeout time.Duration) (zkClient, <-chan 
 }
 
 type dynamicBrokerSelector struct {
-	zkConfig               *ZookeeperConfig
-	zkConn                 zkClient
-	externalViewZnodeWatch <-chan zk.Event
-	readZNode              ReadZNode
-	externalViewZkPath     string
+	zkConfig           *ZookeeperConfig
+	zkConn             zkClient
+	externalViewZkPath string
 	tableAwareBrokerSelector
 }
 
@@ -50,57 +48,62 @@ func (s *dynamicBrokerSelector) init() error {
 	if err != nil {
 		return fmt.Errorf("failed to connect to zookeeper: %v, error: %v", s.zkConfig.ZookeeperPath, err)
 	}
-	s.readZNode = func(_ string) ([]byte, error) {
-		node, _, err2 := s.zkConn.Get(s.externalViewZkPath)
-		if err2 != nil {
-			return nil, fmt.Errorf("failed to read zk: %s, ExternalView path: %s, error: %v", s.zkConfig.ZookeeperPath, s.externalViewZkPath, err2)
-		}
-		return node, nil
-	}
 	s.externalViewZkPath = s.zkConfig.PathPrefix + "/" + brokerExternalViewPath
-	_, _, s.externalViewZnodeWatch, err = s.zkConn.GetW(s.externalViewZkPath)
+	watch, err := s.refreshExternalView()
 	if err != nil {
-		return fmt.Errorf("failed to set a watcher on ExternalView path: %s, error: %v", strings.Join(append(s.zkConfig.ZookeeperPath, s.externalViewZkPath), ""), err)
-	}
-	if err = s.refreshExternalView(); err != nil {
 		return err
 	}
-	go s.setupWatcher()
+	go s.setupWatcher(watch)
 	return nil
 }
 
-func (s *dynamicBrokerSelector) setupWatcher() {
+func (s *dynamicBrokerSelector) setupWatcher(watch <-chan zk.Event) {
 	for {
-		ev := <-s.externalViewZnodeWatch
+		ev, ok := <-watch
+		if !ok || ev.Err == zk.ErrClosing {
+			return
+		}
 		if ev.Err != nil {
 			log.Error("GetW watcher error", ev.Err)
-		} else if ev.Type == zk.EventNodeDataChanged {
-			if err := s.refreshExternalView(); err != nil {
-				log.Errorf("Failed to refresh ExternalView, Error: %v\n", err)
-			}
 		}
-		time.Sleep(100 * time.Millisecond)
+
+		// Each event consumes the watch, including deletion and session errors.
+		for {
+			var err error
+			watch, err = s.refreshExternalView()
+			if err == nil {
+				break
+			}
+			if errors.Is(err, zk.ErrClosing) {
+				return
+			}
+			log.Errorf("Failed to refresh ExternalView: %v", err)
+			if watch != nil {
+				// Invalid data, but the next change is already being watched.
+				break
+			}
+			time.Sleep(time.Second)
+		}
 	}
 }
 
-func (s *dynamicBrokerSelector) refreshExternalView() error {
-	if s.readZNode == nil {
-		return fmt.Errorf("no method defined to read from a ZNode")
-	}
-	node, err := s.readZNode(s.externalViewZkPath)
+// GetW returns the snapshot and its one-shot watch together, so a change
+// during decoding cannot fall between reading the data and setting the watch.
+func (s *dynamicBrokerSelector) refreshExternalView() (<-chan zk.Event, error) {
+	node, _, watch, err := s.zkConn.GetW(s.externalViewZkPath)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("failed to set a watcher on ExternalView path: %s, error: %w", s.externalViewZkPath, err)
 	}
 	ev, err := getExternalView(node)
 	if err != nil {
-		return err
+		return watch, err
 	}
 	newTableBrokerMap, newAllBrokerList := generateNewBrokerMappingExternalView(ev)
 	s.rwMux.Lock()
 	s.tableBrokerMap = newTableBrokerMap
 	s.allBrokerList = newAllBrokerList
 	s.rwMux.Unlock()
-	return nil
+	return watch, nil
 }
 
 func getExternalView(evBytes []byte) (*externalView, error) {
