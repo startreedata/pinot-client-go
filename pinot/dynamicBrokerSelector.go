@@ -135,14 +135,17 @@ func extractBrokers(brokerMap map[string]string) []string {
 	return brokerList
 }
 
+// extractBrokerHostPort parses a broker key in the format of Broker_[hostname]_[port].
+// The hostname itself may contain underscores.
 func extractBrokerHostPort(brokerKey string) (string, string, error) {
-	splits := strings.Split(brokerKey, "_")
-	if len(splits) < 2 {
+	_, hostPort, _ := strings.Cut(brokerKey, "_")
+	portSep := strings.LastIndex(hostPort, "_")
+	if portSep <= 0 {
 		return "", "", fmt.Errorf("invalid Broker Key: %s, should be in the format of Broker_[hostname]_[port]", brokerKey)
 	}
-	_, err := strconv.Atoi(splits[len(splits)-1])
-	if err != nil {
-		return "", "", fmt.Errorf("failed to parse broker port:%s to integer, Error: %v", splits[len(splits)-1], err)
+	host, port := hostPort[:portSep], hostPort[portSep+1:]
+	if _, err := strconv.Atoi(port); err != nil {
+		return "", "", fmt.Errorf("failed to parse broker port:%s to integer, Error: %v", port, err)
 	}
-	return splits[len(splits)-2], splits[len(splits)-1], nil
+	return host, port, nil
 }
