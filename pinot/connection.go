@@ -3,6 +3,7 @@ package pinot
 import (
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"strings"
 	"time"
@@ -48,15 +49,43 @@ func (c *Connection) ExecuteSQLWithParams(table string, queryPattern string, par
 	return c.ExecuteSQL(table, query)
 }
 
+// splitQuery splits only at bind markers outside SQL literals, identifiers and comments.
+func splitQuery(query string) []string {
+	var parts []string
+	start := 0
+	for i := 0; i < len(query); i++ {
+		switch {
+		case query[i] == '?':
+			parts = append(parts, query[start:i])
+			start = i + 1
+		case query[i] == '\'' || query[i] == '"':
+			// Doubled quotes are equivalent to adjacent quoted spans.
+			quote := query[i]
+			i++
+			for i < len(query) && query[i] != quote {
+				i++
+			}
+		case strings.HasPrefix(query[i:], "--"), strings.HasPrefix(query[i:], "//"):
+			for i < len(query) && query[i] != '\n' && query[i] != '\r' {
+				i++
+			}
+		case strings.HasPrefix(query[i:], "/*"):
+			end := strings.Index(query[i+2:], "*/")
+			if end < 0 {
+				return append(parts, query[start:])
+			}
+			i += end + 3
+		}
+	}
+	return append(parts, query[start:])
+}
+
 func formatQuery(queryPattern string, params []interface{}) (string, error) {
-	// Count the number of placeholders in queryPattern
-	numPlaceholders := strings.Count(queryPattern, "?")
+	parts := splitQuery(queryPattern)
+	numPlaceholders := len(parts) - 1
 	if numPlaceholders != len(params) {
 		return "", fmt.Errorf("number of placeholders in queryPattern (%d) does not match number of params (%d)", numPlaceholders, len(params))
 	}
-
-	// Split the query by '?' and incrementally build the new query
-	parts := strings.Split(queryPattern, "?")
 
 	var newQuery strings.Builder
 	for i, param := range params {
@@ -77,8 +106,15 @@ func formatArg(value interface{}) (string, error) {
 	case string:
 		// For pinot type - STRING - enclose in single quotes
 		return escapeStringValue(v), nil
-	case *big.Int, *big.Float:
-		// For pinot types - BIG_DECIMAL and BYTES - enclose in single quotes
+	case *big.Int:
+		if v == nil {
+			return "", fmt.Errorf("nil *big.Int parameter")
+		}
+		return fmt.Sprintf("'%v'", v), nil
+	case *big.Float:
+		if v == nil || v.IsInf() {
+			return "", fmt.Errorf("invalid *big.Float parameter")
+		}
 		return fmt.Sprintf("'%v'", v), nil
 	case []byte:
 		// For pinot type - BYTES - convert to Hex string and enclose in single quotes
@@ -87,13 +123,23 @@ func formatArg(value interface{}) (string, error) {
 	case time.Time:
 		// For pinot type - TIMESTAMP - convert to ISO8601 format and enclose in single quotes
 		return fmt.Sprintf("'%s'", v.Format("2006-01-02 15:04:05.000")), nil
-	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64, bool:
-		// For types - INT, LONG, FLOAT, DOUBLE and BOOLEAN use as-is
+	case float32:
+		return formatFloat(v)
+	case float64:
+		return formatFloat(v)
+	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, bool:
 		return fmt.Sprintf("%v", v), nil
 	default:
 		// Throw error for unsupported types
 		return "", fmt.Errorf("unsupported type: %T", v)
 	}
+}
+
+func formatFloat[T float32 | float64](v T) (string, error) {
+	if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+		return "", fmt.Errorf("non-finite float parameter")
+	}
+	return fmt.Sprintf("%v", v), nil
 }
 
 func escapeStringValue(s string) string {
